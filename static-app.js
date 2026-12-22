@@ -31,16 +31,16 @@ async function inspectStoredMirror() {
     const markerHandle = await mirror.getFileHandle('.mirror-state.json');
     record = JSON.parse(await (await markerHandle.getFile()).text());
   } catch (error) {
-    if (error.name === 'NotFoundError' || error instanceof SyntaxError) return { ready: false, local: false, warning: 'No complete mirror is saved in this browser yet.' };
+    if (error.name === 'NotFoundError' || error instanceof SyntaxError) return { ready: false, local: false, warning: 'A previous download was not finished. It will continue.' };
     throw error;
   }
-  if (record.format !== 1 || !record.files || !record.bytes) return { ready: false, local: false, warning: 'The saved mirror is incomplete. Import the archive again.' };
+  if (record.format !== 1 || !record.files || !record.bytes) return { ready: false, local: false, warning: 'A previous download was not finished. It will continue.' };
   try {
     await getFileAt(mirror, 'data/manifest.json');
     await getFileAt(mirror, 'b/8b0b5899ed/game.wasm');
     await getFileAt(mirror, 'b/8b0b5899ed/game.js');
   } catch (error) {
-    if (error.name === 'NotFoundError') return { ready: false, local: false, warning: 'The saved mirror is incomplete. Import the archive again.' };
+    if (error.name === 'NotFoundError') return { ready: false, local: false, warning: 'A previous download was not finished. It will continue.' };
     throw error;
   }
   return { ready: true, local: false, record };
@@ -80,11 +80,11 @@ function showState(state) {
     exportButton.hidden = !!state.local;
     document.getElementById('loading').classList.remove('mirror-gate');
   } else {
-    setStatus('Choose your mirror archive to begin');
+    setStatus('Preparing game data…');
     consoleEl.textContent = state.warning || 'The archive stays in this browser; nothing is uploaded.';
     dataEl.textContent = state.storageMessage || 'The mirror can require 20+ GB of free storage.';
-    chooseButton.hidden = false;
-    chooseButton.disabled = false;
+    chooseButton.hidden = true;
+    chooseButton.disabled = true;
     exportButton.hidden = true;
     document.getElementById('loading').classList.add('mirror-gate');
   }
@@ -96,7 +96,7 @@ function beginImport(file) {
   if (!/\.(zip|rar)$/i.test(file.name)) { setStatus('Choose a .zip or .rar file.', true); return; }
   if (window.__mirrorReady?.ready && !window.__mirrorReady.local && !confirm('Replace the mirror already stored in this browser? This removes the old local copy first.')) return;
   importWorker?.terminate();
-  importWorker = new Worker('/import-worker.js');
+  importWorker = new Worker('/import-worker.js?v=2');
   chooseButton.disabled = true;
   exportButton.hidden = true;
   document.getElementById('loading').classList.add('mirror-importing');
@@ -136,6 +136,71 @@ function beginImport(file) {
   };
   if (navigator.storage?.persist) navigator.storage.persist().catch(() => false);
   importWorker.postMessage({ type: 'import', file });
+}
+
+// First visit: download the game data from the public archive.org copy into this browser, with no
+// file picker and no uploads. A later visit continues from the files that are already saved.
+let remoteStarted = false;
+function startRemoteImport() {
+  if (remoteStarted) return;
+  remoteStarted = true;
+  importWorker?.terminate();
+  importWorker = new Worker('/import-worker.js?v=2');
+  chooseButton.hidden = true;
+  chooseButton.disabled = true;
+  exportButton.hidden = true;
+  const loadingEl = document.getElementById('loading');
+  loadingEl.classList.add('mirror-gate', 'mirror-importing');
+  setStatus('Downloading game data from archive.org…');
+  consoleEl.textContent = 'First setup only. Keep this tab open. Nothing is uploaded.';
+  dataEl.textContent = 'Checking files already saved in this browser…';
+  const totals = { bytes: 0, files: 0 };
+  let lastUi = 0;
+  const fail = (text) => {
+    loadingEl.classList.remove('mirror-importing');
+    if (importWorker) { importWorker.terminate(); importWorker = null; }
+    window.__mirrorFallback = true;
+    setStatus('Automatic download failed', true);
+    consoleEl.textContent = `${text} You can pick a mirror archive from this computer with the button below instead.`;
+    chooseButton.hidden = false;
+    chooseButton.disabled = false;
+  };
+  importWorker.onmessage = (event) => {
+    const message = event.data;
+    if (message.type === 'start') {
+      totals.bytes = Number(message.archiveBytes) || 0;
+      totals.files = Number(message.archiveFiles) || 0;
+      setStatus('Downloading game data from archive.org…');
+      consoleEl.textContent = `First setup: ${Number(totals.files).toLocaleString()} files (${fmtBytes(totals.bytes)}) are saved into this browser. Keep this tab open. Nothing is uploaded.`;
+    }
+    if (message.type === 'progress') {
+      const checking = /^Checking files/.test(message.currentFile || '');
+      const now = Date.now();
+      if (!checking && now - lastUi < 250) return;
+      lastUi = now;
+      const pct = totals.bytes ? Math.min(100, Math.floor(message.bytesWritten * 100 / totals.bytes)) : 0;
+      setStatus(totals.bytes ? `Downloading game data from archive.org… ${pct}%` : 'Downloading game data from archive.org…');
+      dataEl.textContent = totals.files
+        ? `${Number(message.filesDone).toLocaleString()} of ${Number(totals.files).toLocaleString()} files · ${fmtBytes(message.bytesWritten)} of ${fmtBytes(totals.bytes)} saved`
+        : `${fmtBytes(message.bytesWritten)} saved`;
+      consoleEl.textContent = (message.currentFile || 'Mirror files') + ' · Keep this tab open';
+    }
+    if (message.type === 'error') {
+      fail(`${message.message}.`);
+    }
+    if (message.type === 'complete') {
+      loadingEl.classList.remove('mirror-importing');
+      setStatus('Game data ready — starting the game…');
+      dataEl.textContent = `${Number(message.filesDone).toLocaleString()} files · ${fmtBytes(message.bytesWritten)} saved`;
+      importWorker.terminate(); importWorker = null;
+      setTimeout(() => { const url = new URL(location.href); url.searchParams.set('play', '1'); location.replace(url.href); }, 900);
+    }
+  };
+  importWorker.onerror = (event) => {
+    fail(event.message || 'The download worker stopped unexpectedly.');
+  };
+  if (navigator.storage?.persist) navigator.storage.persist().catch(() => false);
+  importWorker.postMessage({ type: 'import-remote', indexUrl: '/mirror-index.txt' });
 }
 
 async function* walkFiles(directory, prefix = '') {
@@ -238,6 +303,7 @@ async function initialize() {
     catch (error) { setStatus(error.name === 'AbortError' ? 'Build export canceled' : 'Build export failed', error.name !== 'AbortError'); consoleEl.textContent = error.message; }
     finally { exportButton.disabled = false; }
   });
+  if (!state.ready && !state.error && !state.local) startRemoteImport();
 }
 
 initialize().catch((error) => {

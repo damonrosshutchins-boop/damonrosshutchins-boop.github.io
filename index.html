@@ -81,7 +81,7 @@
 <div id="fps"></div>
 <input id="mirror-file" type="file" accept=".zip,.rar,application/zip,application/vnd.rar" hidden>
 <script src="/vendor/zip/zip.min.js"></script>
-<script src="/static-app.js"></script>
+<script src="/static-app.js?v=2"></script>
 <script type="module">
 // Page of the browser build. The engine runs in a dedicated worker (loader.js: its "main thread", where the static constructors and
 // main() run and which may block); the page only owns the canvas, which is transferred to that worker and on to the GPU worker.
@@ -255,7 +255,7 @@ const showModes = () => {
 		b.hidden = !mirrorState.ready || (startCommitted ? !loading : pickingMap === isMode(act));		// the modes, or the map choice with Back
 		b.classList.toggle('chosen', loading);
 	}
-	mirrorChooseButton.hidden = !!mirrorState.error || !!mirrorState.local || mirrorState.ready;
+	mirrorChooseButton.hidden = !!mirrorState.error || !!mirrorState.local || mirrorState.ready || !window.__mirrorFallback;
 	mirrorExportButton.hidden = !mirrorState.ready || !!mirrorState.local || !waitingChoice;
 	if (startMode) modesEl.classList.remove('ask');
 	if (waitingChoice && !startMode) document.getElementById('label').textContent = pickingMap ? 'Choose a map to continue' : 'Choose Story Mode or Sandbox Mode to continue';
@@ -419,9 +419,9 @@ else if (mirrorState.error) {
 }
 else if (!mirrorState.ready) {
 	document.getElementById('loading').classList.add('mirror-gate');
-	document.getElementById('label').textContent = 'Choose your mirror archive to begin';
+	document.getElementById('label').textContent = 'Downloading game data from archive.org…';
 	document.getElementById('pct').textContent = '';
-	mirrorChooseButton.hidden = !!mirrorState.error;
+	mirrorChooseButton.hidden = true;
 	mirrorExportButton.hidden = true;
 }
 else {

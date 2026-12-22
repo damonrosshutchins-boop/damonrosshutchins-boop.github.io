@@ -3,16 +3,21 @@
 Static GitHub Pages host for the archived browser GTA V port (build `8b0b5899ed`).
 The page is the mirror adapter from [playgta5/playgta5.github.io](https://github.com/playgta5/playgta5.github.io).
 
-Open **https://damonrosshutchins-boop.github.io/** in Chrome or Edge.
+Open **https://damonrosshutchins-boop.github.io/** in Chrome or Edge. Nothing to pick and nothing to upload.
 
-## First run
+## First run (automatic)
 
-1. Download the mirror archive (about 18.8 GiB): <https://archive.org/download/playgta5-offline/playgta5-offline.zip>
-2. Click **Choose mirror (.zip/.rar)** and pick the downloaded zip.
-   The files are extracted into this browser's local storage (about 20 GB). Nothing is uploaded.
-   Keep the tab open until the import finishes.
-3. The game starts from the stored files. Later visits on the same Chrome profile start directly.
+1. The page downloads the game data (about 20 GB) from the public archive.org copy
+   (`https://archive.org/download/playgta5-offline/playgta5-offline.zip`) into this browser's local storage.
+   It reads the files one by one through archive.org's zip viewer (`view_archive.php`), which allows CORS.
+   The file list is in `mirror-index.txt`.
+2. Keep the tab open until the download finishes (about 20 minutes on a fast link). The game then starts.
+   If the tab is closed early, the next visit continues from the files that are already saved.
+3. Later visits on the same Chrome profile start directly from the saved files.
    The game data stays on the device; the page itself still loads from GitHub Pages.
+
+If the automatic download fails, the page shows a fallback **Choose mirror (.zip/.rar)** button.
+Pick a local copy of the archive (for example `playgta5-offline.zip` from archive.org); it is processed on the device.
 
 ## Notes
 
