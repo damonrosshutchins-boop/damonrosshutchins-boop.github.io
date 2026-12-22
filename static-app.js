@@ -96,7 +96,7 @@ function beginImport(file) {
   if (!/\.(zip|rar)$/i.test(file.name)) { setStatus('Choose a .zip or .rar file.', true); return; }
   if (window.__mirrorReady?.ready && !window.__mirrorReady.local && !confirm('Replace the mirror already stored in this browser? This removes the old local copy first.')) return;
   importWorker?.terminate();
-  importWorker = new Worker('/import-worker.js?v=2');
+  importWorker = new Worker('/import-worker.js?v=3');
   chooseButton.disabled = true;
   exportButton.hidden = true;
   document.getElementById('loading').classList.add('mirror-importing');
@@ -145,7 +145,7 @@ function startRemoteImport() {
   if (remoteStarted) return;
   remoteStarted = true;
   importWorker?.terminate();
-  importWorker = new Worker('/import-worker.js?v=2');
+  importWorker = new Worker('/import-worker.js?v=3');
   chooseButton.hidden = true;
   chooseButton.disabled = true;
   exportButton.hidden = true;

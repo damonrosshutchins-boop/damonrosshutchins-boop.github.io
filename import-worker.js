@@ -8,7 +8,7 @@ const REQUIRED = ['b/8b0b5899ed/game.js', 'b/8b0b5899ed/game.wasm', 'data/manife
 const REMOTE_ID = 'playgta5-offline';
 const REMOTE_ZIP = 'playgta5-offline.zip';
 const REMOTE_PREFIX = 'playgta5-offline/mirror/playgta5.com/';
-const REMOTE_LANES = 18;
+const REMOTE_LANES = 24;
 const REMOTE_FALLBACK_SERVERS = ['ia600507.us.archive.org', 'ia800507.us.archive.org'];
 let totalBytes = 0;
 let filesDone = 0;
@@ -207,13 +207,13 @@ function memberUrls(config, member) {
   return urls;
 }
 
-async function fetchMember(urls, path, size, root) {
+async function fetchMember(urls, path, size, root, sourceOffset = 0) {
   let lastError = null;
   for (let attempt = 0; attempt < 6; attempt++) {
     if (attempt) await new Promise((resolve) => setTimeout(resolve, 300 * 2 ** (attempt - 1) + Math.random() * 300));
     const counter = { bytes: 0 };
     try {
-      const res = await fetch(urls[attempt % urls.length], { cache: 'no-store' });
+      const res = await fetch(urls[(attempt + sourceOffset) % urls.length], { cache: 'no-store' });
       if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
       const type = res.headers.get('content-type') || '';
       if (/^text\/html/i.test(type) && !/\.html?$/i.test(path)) throw new Error('archive.org sent an error page');
@@ -263,7 +263,7 @@ async function importRemote(indexUrl) {
   };
   await Promise.all(Array.from({ length: 24 }, scan));
   let next = 0, failure = null;
-  const lane = async () => {
+  const lane = async (laneIndex) => {
     for (;;) {
       if (failure) return;
       const entry = queue[next++];
@@ -271,12 +271,12 @@ async function importRemote(indexUrl) {
       if (seen.has(entry.path)) continue;
       if (totalBytes + entry.size > MAX_TOTAL_BYTES) throw new Error('The extracted mirror is larger than the 64 GiB safety limit.');
       seen.add(entry.path);
-      await fetchMember(memberUrls(config, entry.member), entry.path, entry.size, root);
+      await fetchMember(memberUrls(config, entry.member), entry.path, entry.size, root, laneIndex);
       filesDone++; found.add(entry.path);
       send('progress', { currentFile: entry.path });
     }
   };
-  const lanes = Array.from({ length: Math.min(REMOTE_LANES, Math.max(1, queue.length)) }, () => lane().catch((error) => { failure = failure || error; }));
+  const lanes = Array.from({ length: Math.min(REMOTE_LANES, Math.max(1, queue.length)) }, (_, i) => lane(i).catch((error) => { failure = failure || error; }));
   await Promise.all(lanes);
   if (failure) throw failure;
   await writeState(root, `${REMOTE_ID} (archive.org)`);
